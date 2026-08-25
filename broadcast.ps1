@@ -40,9 +40,28 @@ function Initialize-PrivateFile([string]$Path, [string]$Account) {
     Assert-PrivateAcl $Path
 }
 
+function Assert-ExistingPrivateFile([string]$Path, [string]$Account) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "$Path is missing. Refusing to recreate persistent transaction state."
+    }
+    $info = Get-Item -LiteralPath $Path -Force
+    if (($info.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "$Path must not be a symlink or other reparse point."
+    }
+    & icacls.exe $Path /inheritance:r /grant:r "${Account}:(F)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not restrict the ACL on $Path" }
+    Assert-PrivateAcl $Path
+}
+
 $project = $PSScriptRoot
 Assert-SafeNodeEnvironment
-$phrase = 'BROADCAST 4 TX AND BURN 2 NAND 18 LATCH ON UNSEALED PROTOCOL'
+$legacySecretDir = Join-Path $project 'secrets'
+if (Test-Path -LiteralPath $legacySecretDir) {
+    $legacyEntries = @(Get-ChildItem -LiteralPath $legacySecretDir -Force -ErrorAction Stop)
+    if ($legacyEntries.Count -gt 0) {
+        throw 'Legacy in-repository state exists in .\secrets. Audit and migrate it before any password is requested.'
+    }
+}
 $node = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe'
 if (-not (Test-Path -LiteralPath $node)) {
     $command = Get-Command node -ErrorAction SilentlyContinue
@@ -62,15 +81,25 @@ try {
 $runtime = $runtimeJson | ConvertFrom-Json
 if ([int]($runtime.node.Split('.')[0]) -lt 22) { throw "Node.js 22 or newer is required; found $($runtime.node)." }
 if ($runtime.ethers -cne '6.17.0') { throw "Expected ethers 6.17.0; found $($runtime.ethers). Run .\setup.ps1." }
-$secretDir = Join-Path $project 'secrets'
+Push-Location $project
+try {
+    $phrase = & $node 'src\print-confirmation.mjs'
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($phrase)) {
+        throw 'Could not load the locked execution plan confirmation phrase.'
+    }
+} finally {
+    Pop-Location
+}
+if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { throw 'LOCALAPPDATA is not available.' }
+$secretDir = Join-Path $env:LOCALAPPDATA 'heyue-BEM\bsc-56'
 if (-not (Test-Path -LiteralPath $secretDir -PathType Container)) { throw 'Secrets directory is missing. Create the keystore first.' }
 $secretInfo = Get-Item -LiteralPath $secretDir -Force
 if (($secretInfo.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-    throw 'The secrets directory must not be a symlink, junction, or other reparse point.'
+    throw 'The private state directory must not be a symlink, junction, or other reparse point.'
 }
 $account = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 & icacls.exe $secretDir /inheritance:r /grant:r "${account}:(OI)(CI)(F)" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Could not verify the secrets directory ACL; no password requested.' }
+if ($LASTEXITCODE -ne 0) { throw 'Could not verify the private state directory ACL; no password requested.' }
 Assert-PrivateAcl $secretDir
 $keystore = Join-Path $secretDir 'tapeout-wallet.json'
 if (-not (Test-Path -LiteralPath $keystore -PathType Leaf)) { throw 'Encrypted keystore is missing.' }
@@ -102,7 +131,7 @@ try {
     $broadcastLock.Flush($true)
 
     $journal = Join-Path $secretDir 'tapeout-journal.jsonl'
-    Initialize-PrivateFile $journal $account
+    Assert-ExistingPrivateFile $journal $account
     $oldLockGuard = $env:TAPEOUT_EXCLUSIVE_LOCK_HELD
     $env:TAPEOUT_EXCLUSIVE_LOCK_HELD = '1'
 
@@ -119,9 +148,10 @@ try {
 }
 
 Write-Host ''
-Write-Host 'IRREVERSIBLE: this burns 1 NAND + 9 LATCH in EACH of two separate processors.' -ForegroundColor Red
+Write-Host 'IRREVERSIBLE: TapeOut copy 1 permanently burns exactly 1 NAND + 9 LATCH from the TapeOut parts contract.' -ForegroundColor Red
 Write-Host 'The protocol is currently upgradeable (Factory.isSealed=false).' -ForegroundColor Red
-Write-Host 'Default flow sends four transactions: commit + tapeout for each processor.' -ForegroundColor Yellow
+Write-Host 'This release permits one copy only: commit + tapeout, at most two signed transactions.' -ForegroundColor Yellow
+Write-Host 'Copies 2-4 remain disabled until copy 1 is verified and you test it.' -ForegroundColor Yellow
 $confirmation = Read-Host "Type exactly: $phrase"
 if ($confirmation -cne $phrase) { throw 'Confirmation did not match. No transaction sent.' }
 

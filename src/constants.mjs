@@ -1,3 +1,10 @@
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+if (!process.env.LOCALAPPDATA) {
+  throw new Error("LOCALAPPDATA is required for the persistent private state directory");
+}
+
 export const CHAIN_ID = 56n;
 export const CHAIN_NAME = "BNB Smart Chain";
 
@@ -18,6 +25,12 @@ export const N_OUT = 8;
 export const REQUIRED_NAND = 1n;
 export const REQUIRED_LATCH = 9n;
 
+// This release is deliberately scoped to the user's first requested copy.
+// Copies 2-4 require a separately reviewed release with a new operation id.
+export const REQUESTED_COPY_COUNT = 4;
+export const ACTIVE_COPY_NUMBER = 1;
+export const OPERATION_ID = "tapeout-johnson-8bit-copy-1-of-4";
+
 export const TARGETS = Object.freeze([
   Object.freeze({
     key: "tapeout",
@@ -35,6 +48,10 @@ export const TARGETS = Object.freeze([
     expectedOnchainName: "Blonskr_No1",
     expectedMultiplier: 6n
   })
+]);
+
+export const ACTIVE_TARGETS = Object.freeze([
+  TARGETS.find((target) => target.key === "tapeout")
 ]);
 
 // Fail-closed pins observed on BSC block 117,996,470 (2026-08-25).
@@ -67,8 +84,7 @@ export const MAX_GAS_PER_TRANSACTION = 500_000n;
 export const MAX_PADDED_TOTAL_GAS_COST = 10_000_000_000_000_000n; // 0.01 BNB.
 export const RECEIPT_CONFIRMATIONS = 3;
 
-export const KEYSTORE_PATH = new URL("../secrets/tapeout-wallet.json", import.meta.url);
-export const JOURNAL_PATH = new URL("../secrets/tapeout-journal.jsonl", import.meta.url);
-
-export const CONFIRMATION_PHRASE =
-  "BROADCAST 4 TX AND BURN 2 NAND 18 LATCH ON UNSEALED PROTOCOL";
+export const DATA_DIRECTORY_PATH = join(process.env.LOCALAPPDATA, "heyue-BEM", "bsc-56");
+export const DATA_DIRECTORY_URL = pathToFileURL(DATA_DIRECTORY_PATH);
+export const KEYSTORE_PATH = pathToFileURL(join(DATA_DIRECTORY_PATH, "tapeout-wallet.json"));
+export const JOURNAL_PATH = pathToFileURL(join(DATA_DIRECTORY_PATH, "tapeout-journal.jsonl"));

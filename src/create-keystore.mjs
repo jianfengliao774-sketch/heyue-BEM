@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { Wallet } from "ethers";
-import { KEYSTORE_PATH } from "./constants.mjs";
+import { DATA_DIRECTORY_URL, KEYSTORE_PATH } from "./constants.mjs";
 import { ensurePrivateDirectory } from "./keystore.mjs";
 
 if (process.env.TAPEOUT_KEYSTORE_WRAPPER_GUARD !== "1") {
@@ -50,7 +50,7 @@ try {
     throw new Error("The locally entered private key is invalid");
   }
 
-  await ensurePrivateDirectory(new URL("../secrets/", import.meta.url));
+  await ensurePrivateDirectory(DATA_DIRECTORY_URL);
   const encrypted = await wallet.encrypt(password);
   await writeFile(KEYSTORE_PATH, encrypted, { encoding: "utf8", mode: 0o600, flag: "wx" });
   const roundTrip = await Wallet.fromEncryptedJson(encrypted, password);
